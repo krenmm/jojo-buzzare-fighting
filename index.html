@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<title>JoJo's Bizarre Fighting</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body, #root {
+    width: 100%; height: 100%; overflow: hidden; background: #111;
+    font-family: Impact, 'Arial Black', sans-serif;
+    touch-action: none; overscroll-behavior: none;
+    user-select: none; -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body { position: fixed; inset: 0; }
+</style>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useRef, useEffect, useState, useCallback } = React;
+
+const W = 1280, H = 720, GROUND_Y = H - 130;
+const GRAVITY = 0.9, JUMP_V = -17, SPEED = 5.2;
+
+let audioCtx = null;
+function ensureAudio() {
+  if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){} }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+function beep(freq, dur, type='square', vol=0.12, slideTo=null) {
+  if (!audioCtx) return;
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, audioCtx.currentTime);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, audioCtx.currentTime + dur);
+  g.gain.setValueAtTime(vol, audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime + dur);
+}
+function noise(dur, vol=0.15) {
+  if (!audioCtx) return;
+  const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i=0;i<d.length;i++) d[i] = (Math.random()*2-1) * (1 - i/d.length);
+  const s = audioCtx.createBufferSource(); s.buffer = buf;
+  const g = audioCtx.createGain(); g.gain.value = vol;
+  s.connect(g); g.connect(audioCtx.destination); s.start();
+}
+const SFX = {
+  punch: () => { noise(0.08, 0.12); beep(180, 0.06, 'square', 0.1, 90); },
+  heavy: () => { noise(0.15, 0.2); beep(120, 0.12, 'sawtooth', 0.15, 50); },
+  whoosh: () => { noise(0.12, 0.06); },
+  explosion: () => { noise(0.35, 0.3); beep(80, 0.3, 'sawtooth', 0.2, 30); },
+  timeStop: () => { beep(600, 0.4, 'sine', 0.2, 60); beep(300, 0.6, 'triangle', 0.15, 40); },
+  turururu: () => { for (let i=0;i<5;i++) setTimeout(()=>beep(880,0.08,'sine',0.12,660), i*120); },
+  ora: () => beep(700, 0.04, 'square', 0.06, 500),
+  muda: () => beep(240, 0.05, 'sawtooth', 0.08, 140),
+  ko: () => { beep(200, 0.5, 'sawtooth', 0.2, 40); noise(0.5, 0.2); },
+};
+
+const CHAR_DEFS = {
+  jotaro: { name: 'JOTARO', stand: 'STAR PLATINUM', color: '#1a2a4a', accent: '#ffd700',
+    hair: '#111', skin: '#f2c9a0', coat: '#16233d', shirt: '#2a3a5a',
+    abilities: ['ORA Barrage', 'Star Finger', 'Star Inhale', 'SP: The World'], ult: 'STAR PLATINUM: THE WORLD' },
+  doppio: { name: 'DOPPIO', stand: 'KING CRIMSON', color: '#7a1a1a', accent: '#c0392b',
+    hair: '#e8a0c0', skin: '#f2c9a0', coat: '#f5e6f0', shirt: '#d4a0c0',
+    abilities: ['Knife Throw', 'Crimson Smash', 'Epitaph', "Boss's Call"], ult: "BOSS'S CALL" },
+  dio: { name: 'DIO', stand: 'THE WORLD', color: '#c9a227', accent: '#ffd700',
+    hair: '#f0d060', skin: '#f2c9a0', coat: '#1a1a1a', shirt: '#2a2a2a',
+    abilities: ['Road Sign Slam', 'Knife Volley', 'MUDA Barrage', 'ZA WARUDO!'], ult: 'ZA WARUDO!' },
+  josuke: { name: 'JOSUKE', stand: 'CRAZY DIAMOND', color: '#2a4a8a', accent: '#f0c0d0',
+    hair: '#111', skin: '#f2c9a0', coat: '#2a3a6a', shirt: '#e8d0e0',
+    abilities: ['DORARARA', 'Restoration Uppercut', 'Combo Low Kick', 'Blood Cutter'], ult: 'HAIR RAGE' },
+  kira: { name: 'KIRA', stand: 'KILLER QUEEN', color: '#3a3a5a', accent: '#c0a0d0',
+    hair: '#e8d0a0', skin: '#f2c9a0', coat: '#2a2a3a', shirt: '#4a4a5a',
+    abilities: ['Killer Barrage', 'First Bomb', 'Coin Bomb', 'Pierced by the Arrow'], ult: 'PIERCED BY THE ARROW' },
+};
+
+function drawFighter(ctx, f, t) {
+  const { x, y, facing, state, charKey, isStand } = f;
+  const def = CHAR_DEFS[charKey];
+  ctx.save(); ctx.translate(x, y); ctx.scale(facing, 1);
+
+  ctx.save(); ctx.scale(1, 0.28);
+  ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI*2);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill(); ctx.restore();
+
+  let legSwing=0, armSwing=0, bob=0;
+  if (state==='run') { legSwing=Math.sin(t*14)*14; armSwing=Math.sin(t*14)*10; bob=Math.abs(Math.sin(t*14))*3; }
+  if (state==='idle') { bob=Math.sin(t*3)*1.5; }
+  if (state==='block') { armSwing=-8; }
+  if (state==='hit') { bob=-4; }
+  ctx.translate(0, -bob);
+
+  ctx.lineWidth=3; ctx.strokeStyle='#0a0a0a';
+  const legY=-70;
+  ctx.save(); ctx.translate(-14, legY); ctx.rotate((legSwing*Math.PI)/180);
+  ctx.fillStyle=def.coat; ctx.beginPath(); ctx.roundRect(-9,0,18,70,6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle='#111'; ctx.beginPath(); ctx.roundRect(-10,58,22,14,5); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  ctx.save(); ctx.translate(14, legY); ctx.rotate((-legSwing*Math.PI)/180);
+  ctx.fillStyle=def.coat; ctx.beginPath(); ctx.roundRect(-9,0,18,70,6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle='#111'; ctx.beginPath(); ctx.roundRect(-10,58,22,14,5); ctx.fill(); ctx.stroke();
+  ctx.restore();
+
+  const torsoY=-150;
+  ctx.fillStyle=def.coat; ctx.beginPath(); ctx.roundRect(-26, torsoY, 52, 85, 10); ctx.fill(); ctx.stroke();
+  ctx.fillStyle=def.shirt; ctx.beginPath();
+  ctx.moveTo(-12, torsoY+4); ctx.lineTo(12, torsoY+4); ctx.lineTo(8, torsoY+45); ctx.lineTo(-8, torsoY+45); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle=def.accent; ctx.beginPath(); ctx.roundRect(-26, torsoY+55, 52, 8, 3); ctx.fill();
+  ctx.fillStyle=def.accent; ctx.beginPath();
+  ctx.moveTo(-18, torsoY); ctx.lineTo(0, torsoY+16); ctx.lineTo(18, torsoY); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle=def.coat;
+  ctx.save(); ctx.translate(-30, torsoY+8); ctx.rotate(((armSwing+10)*Math.PI)/180);
+  ctx.beginPath(); ctx.roundRect(-8,0,16,62,6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle=def.skin; ctx.beginPath(); ctx.arc(0,66,9,0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.restore();
+  ctx.fillStyle=def.coat;
+  ctx.save(); ctx.translate(30, torsoY+8); ctx.rotate(((-armSwing+10)*Math.PI)/180);
+  ctx.beginPath(); ctx.roundRect(-8,0,16,62,6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle=def.skin; ctx.beginPath(); ctx.arc(0,66,9,0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.restore();
+
+  const headY = torsoY - 34;
+  ctx.fillStyle=def.skin; ctx.beginPath(); ctx.arc(0, headY, 22, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle=def.skin; ctx.beginPath(); ctx.roundRect(-8, headY+16, 16, 14, 4); ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle=def.hair;
+  if (charKey==='jotaro') {
+    ctx.fillStyle='#16233d'; ctx.beginPath(); ctx.arc(0, headY-6, 23, Math.PI, Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle='#0a0a0a'; ctx.beginPath(); ctx.roundRect(-24, headY-10, 48, 10, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle='#ffd700'; for (let i=-3;i<=3;i++){ ctx.beginPath(); ctx.arc(i*7, headY+2, 2.5, 0, Math.PI*2); ctx.fill(); }
+  } else if (charKey==='doppio') {
+    ctx.beginPath(); ctx.arc(0, headY-4, 22, Math.PI, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(8, headY-14, 10, 0, Math.PI*2); ctx.fill();
+  } else if (charKey==='dio') {
+    ctx.beginPath(); ctx.arc(0, headY-6, 23, Math.PI, Math.PI*2); ctx.fill();
+    for (let i=-2;i<=2;i++){ ctx.beginPath(); ctx.moveTo(i*8, headY-28); ctx.lineTo(i*10, headY-10); ctx.lineTo(i*6, headY-2); ctx.closePath(); ctx.fill(); }
+  } else if (charKey==='josuke') {
+    ctx.beginPath(); ctx.ellipse(0, headY-18, 26, 18, 0, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0, headY-24, 18, 12, 0, 0, Math.PI*2); ctx.fill();
+  } else if (charKey==='kira') {
+    ctx.beginPath(); ctx.arc(0, headY-6, 22, Math.PI, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-20, headY-10); ctx.lineTo(20, headY-22); ctx.lineTo(18, headY-10); ctx.closePath(); ctx.fill();
+  }
+
+  ctx.fillStyle='#fff';
+  ctx.beginPath(); ctx.ellipse(-8, headY-2, 4, 5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(8, headY-2, 4, 5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle='#0a0a0a';
+  ctx.beginPath(); ctx.arc(-8, headY-1, 2, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(8, headY-1, 2, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle='#0a0a0a'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(-6, headY+10); ctx.quadraticCurveTo(0, headY+14, 6, headY+10); ctx.stroke();
+
+  if (isStand) {
+    ctx.save(); ctx.globalAlpha=0.9; ctx.translate(50, -20);
+    const sColor = charKey==='dio'?'#d4a017':charKey==='jotaro'?'#7a5aa0':charKey==='doppio'?'#c0392b':charKey==='josuke'?'#d0a0d0':'#c0a0d0';
+    ctx.fillStyle=sColor; ctx.strokeStyle='#0a0a0a'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.roundRect(-24, -150, 48, 80, 10); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(-16, -90, 14, 55, 5); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(2, -90, 14, 55, 5); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -170, 20, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle='#fff';
+    ctx.beginPath(); ctx.ellipse(-7, -172, 4, 5, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(7, -172, 4, 5, 0, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle='#0a0a0a';
+    ctx.beginPath(); ctx.arc(-7, -171, 2, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(7, -171, 2, 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawBackground(ctx, t) {
+  const sky = ctx.createLinearGradient(0,0,0,GROUND_Y);
+  sky.addColorStop(0,'#6ec6ff'); sky.addColorStop(0.5,'#b3e0ff'); sky.addColorStop(1,'#ffe9b0');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,W,GROUND_Y);
+  ctx.fillStyle='rgba(255,240,180,0.9)';
+  ctx.beginPath(); ctx.arc(W*0.78, 120, 55, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,0.85)';
+  for (let i=0;i<5;i++) {
+    const cx = ((i*290 + t*8) % (W+200)) - 100;
+    const cy = 90 + (i%3)*45;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 34, 0, Math.PI*2); ctx.arc(cx+34, cy, 28, 0, Math.PI*2);
+    ctx.arc(cx-34, cy, 26, 0, Math.PI*2); ctx.arc(cx+10, cy-18, 24, 0, Math.PI*2);
+    ctx.fill();
+  }
+  for (let i=0;i<9;i++) {
+    const bx = i*150 - 20, bh = 90 + ((i*37)%70);
+    ctx.fillStyle='#4a6a8a'; ctx.fillRect(bx, GROUND_Y-bh, 110, bh);
+    ctx.fillStyle='#ffe9a0';
+    for (let r=0;r<3;r++) for (let c=0;c<3;c++)
+      ctx.fillRect(bx+12+c*30, GROUND_Y-bh+14+r*24, 16, 14);
+  }
+  const grd = ctx.createLinearGradient(0,GROUND_Y,0,H);
+  grd.addColorStop(0,'#b08a5a'); grd.addColorStop(1,'#6a4a2a');
+  ctx.fillStyle=grd; ctx.fillRect(0,GROUND_Y,W,H-GROUND_Y);
+  ctx.strokeStyle='rgba(0,0,0,0.15)'; ctx.lineWidth=2;
+  for (let x=0;x<W;x+=60){ ctx.beginPath(); ctx.moveTo(x,GROUND_Y); ctx.lineTo(x-30,H); ctx.stroke(); }
+  for (let y=GROUND_Y+20;y<H;y+=30){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+  ctx.fillStyle='#8a6a4a'; ctx.fillRect(0,0,30,H); ctx.fillRect(W-30,0,30,H);
+  ctx.strokeStyle='#0a0a0a'; ctx.lineWidth=4;
+  ctx.strokeRect(0,0,30,H); ctx.strokeRect(W-30,0,30,H);
+}
+
+function pushParticle(g, p) { g.particles.push(p); }
+function drawParticles(ctx, parts) {
+  for (const p of parts) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, p.life/p.maxLife);
+    if (p.type==='spark') {
+      ctx.strokeStyle = p.color || '#ffdd00'; ctx.lineWidth=3;
+      ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(p.x - p.vx*3, p.y - p.vy*3); ctx.stroke();
+    } else if (p.type==='rock') {
+      ctx.fillStyle='#8a6a4a'; ctx.strokeStyle='#0a0a0a'; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    } else if (p.type==='text') {
+      ctx.font = `bold ${p.size||28}px Impact, sans-serif`;
+      ctx.fillStyle = p.color || '#ffdd00';
+      ctx.strokeStyle='#0a0a0a'; ctx.lineWidth=4; ctx.textAlign='center';
+      ctx.strokeText(p.text, p.x, p.y); ctx.fillText(p.text, p.x, p.y);
+    }
+    ctx.restore();
+  }
+
+  const S = {
+  screen: { position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.75)', padding:20, width:'100vw', height:'100vh' },
+  title: { fontFamily:'Impact,sans-serif', fontSize:42, color:'#ffd700', textShadow:'4px 4px 0 #000,0 0 20px #ffd700', margin:0, textAlign:'center' },
+  subtitle: { fontFamily:'Impact,sans-serif', fontSize:18, color:'#fff', marginTop:8, marginBottom:24 },
+  btn: { fontFamily:'Impact,sans-serif', fontSize:22, padding:'12px 28px', margin:8, cursor:'pointer', background:'#c0392b', color:'#fff', border:'3px solid #fff', borderRadius:10, textShadow:'2px 2px 0 #000', boxShadow:'0 4px 0 #7a1a1a' },
+  smallBtn: { fontFamily:'Impact,sans-serif', fontSize:14, padding:'6px 12px', margin:4, cursor:'pointer', border:'2px solid #fff', borderRadius:6 },
+};
+
+function MenuScreen({ onCpu, onLocal, difficulty, setDifficulty }) {
+  return (
+    <div style={S.screen}>
+      <h1 style={S.title}>JOJO'S BIZARRE FIGHTING</h1>
+      <p style={S.subtitle}>All-Star Battle R — Fan Edition</p>
+      <button style={S.btn} onClick={onCpu}>1P vs CPU</button>
+      <button style={S.btn} onClick={onLocal}>1P vs 2P (Local)</button>
+      <div style={{ marginTop:16 }}>
+        <span style={{ color:'#fff', fontFamily:'Impact', fontSize:16 }}>Difficulty: </span>
+        {['easy','normal','hard'].map(d => (
+          <button key={d} onClick={()=>setDifficulty(d)}
+            style={{ ...S.smallBtn, background:difficulty===d?'#ffd700':'#555', color:difficulty===d?'#000':'#fff' }}>
+            {d.toUpperCase()}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SelectScreen({ selectingP, mode, onPick, onBack }) {
+  const chars = Object.keys(CHAR_DEFS);
+  return (
+    <div style={S.screen}>
+      <h2 style={S.title}>SELECT FIGHTER — {selectingP===1?'PLAYER 1':(mode==='local'?'PLAYER 2':'CPU OPPONENT')}</h2>
+      <div style={{ display:'flex', gap:10, flexWrap:'wrap', justifyContent:'center', maxWidth:1100 }}>
+        {chars.map(k => {
+          const c = CHAR_DEFS[k];
+          return (
+            <div key={k} onClick={()=>onPick(k)} style={{
+              width:150, height:200, background:c.color, border:'4px solid #fff', borderRadius:12, cursor:'pointer',
+              padding:8, textAlign:'center', boxShadow:'0 6px 20px rgba(0,0,0,0.6)',
+              fontFamily:'Impact,sans-serif', color:'#fff', textShadow:'2px 2px 0 #000',
+            }}>
+              <div style={{ fontSize:18, marginBottom:4 }}>{c.name}</div>
+              <div style={{ fontSize:13, color:c.accent }}>{c.stand}</div>
+              <div style={{ fontSize:10, marginTop:8, lineHeight:1.5 }}>
+                {c.abilities.map((a,i) => <div key={i}>{i+1}. {a}</div>)}
+                <div style={{ color:'#ffd700', marginTop:4 }}>ULT: {c.ult}</div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <button style={{ ...S.btn, marginTop:16 }} onClick={onBack}>BACK</button>
+    </div>
+  );
+}
+
+function JoJoGame() {
+  const canvasRef = useRef(null);
+  const gameRef = useRef(null);
+  const [screen, setScreen] = useState('menu');
+  const [mode, setMode] = useState('cpu');
+  const [difficulty, setDifficulty] = useState('normal');
+  const [p1Char, setP1Char] = useState('jotaro');
+  const [p2Char, setP2Char] = useState('dio');
+  const [selectingP, setSelectingP] = useState(1);
+  const [uiTick, setUiTick] = useState(0);
+
+  const touchRef = useRef({ joyActive:false, joyId:null, joyCx:0, joyCy:0, joyDx:0, joyDy:0, buttons:{}, pressed:{} });
+
+  useEffect(() => {
+    const onKey = (e, down) => {
+      const g = gameRef.current; if (!g) return;
+      g.keys[e.key.toLowerCase()] = down;
+      if (down) e.preventDefault();
+    };
+    const kd = (e) => onKey(e, true);
+    const ku = (e) => onKey(e, false);
+    window.addEventListener('keydown', kd);
+    window.addEventListener('keyup', ku);
+    return () => { window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current; if (!canvas) return;
+    const T = touchRef.current;
+    const getRel = (touch) => {
+      const r = canvas.getBoundingClientRect();
+      return { x: (touch.clientX - r.left) * (W / r.width), y: (touch.clientY - r.top) * (H / r.height) };
+    };
+    const BTN_POS = {
+      a1:{x:W-240,y:H-90,r:34}, a2:{x:W-160,y:H-130,r:34}, a3:{x:W-80,y:H-90,r:34},
+      a4:{x:W-160,y:H-210,r:34}, block:{x:W-240,y:H-190,r:40},
+      evade:{x:W-330,y:H-140,r:38}, ult:{x:W-160,y:H-290,r:46},
+    };
+    const hitButton = (x,y) => {
+      for (const [name, b] of Object.entries(BTN_POS))
+        if (Math.hypot(x-b.x, y-b.y) < b.r+12) return name;
+      return null;
+    };
+    const onStart = (e) => {
+      e.preventDefault(); ensureAudio();
+      for (const touch of e.changedTouches) {
+        const p = getRel(touch);
+        if (p.x < W*0.42 && p.y > H*0.55 && !T.joyActive) {
+          T.joyActive=true; T.joyId=touch.identifier; T.joyCx=p.x; T.joyCy=p.y; T.joyDx=0; T.joyDy=0;
+        } else {
+          const btn = hitButton(p.x, p.y);
+          if (btn) { T.buttons[touch.identifier]=btn; T.pressed[btn]=true; }
+        }
+      }
+    };
+    const onMove = (e) => {
+      e.preventDefault();
+      for (const touch of e.changedTouches) {
+        const p = getRel(touch);
+        if (touch.identifier === T.joyId) {
+          let dx = p.x - T.joyCx, dy = p.y - T.joyCy;
+          const len = Math.hypot(dx,dy); const maxR=70;
+          if (len > maxR) { dx = dx/len*maxR; dy = dy/len*maxR; }
+          T.joyDx = dx/maxR; T.joyDy = dy/maxR;
+        }
+      }
+    };
+    const onEnd = (e) => {
+      e.preventDefault();
+      for (const touch of e.changedTouches) {
+        if (touch.identifier === T.joyId) { T.joyActive=false; T.joyId=null; T.joyDx=0; T.joyDy=0; }
+        const btn = T.buttons[touch.identifier];
+        if (btn) { T.pressed[btn]=false; delete T.buttons[touch.identifier]; }
+      }
+    };
+    canvas.addEventListener('touchstart', onStart, { passive:false });
+    canvas.addEventListener('touchmove', onMove, { passive:false });
+    canvas.addEventListener('touchend', onEnd, { passive:false });
+    canvas.addEventListener('touchcancel', onEnd, { passive:false });
+    return () => {
+      canvas.removeEventListener('touchstart', onStart);
+      canvas.removeEventListener('touchmove', onMove);
+      canvas.removeEventListener('touchend', onEnd);
+      canvas.removeEventListener('touchcancel', onEnd);
+    };
+  }, []);
+
+  const startFight = useCallback((c1, c2, m, d) => {
+    gameRef.current = initGame(c1, c2);
+    gameRef.current.mode = m;
+    gameRef.current.difficulty = d;
+    setScreen('fight');
+  }, []);
+
+  useEffect(() => {
+    if (screen !== 'fight') return;
+    const canvas = canvasRef.current;
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    let raf; let lastT = performance.now();
+    const loop = (now) => {
+      const dt = Math.min(0.05, (now-lastT)/1000); lastT = now;
+      const g = gameRef.current;
+      if (g) {
+        update(g, dt, touchRef, mode, difficulty);
+        ctx.clearRect(0,0,W,H);
+        ctx.save();
+        if (g.shake > 0.5) ctx.translate((Math.random()-0.5)*g.shake, (Math.random()-0.5)*g.shake);
+        drawBackground(ctx, g.time);
+        drawFighter(ctx, g.p1, g.time);
+        drawFighter(ctx, g.p2, g.time);
+        drawParticles(ctx, g.particles);
+        if (g.timeStopGlobal > 0) { ctx.fillStyle='rgba(0,0,0,0.25)'; ctx.fillRect(0,0,W,H); ctx.fillStyle='rgba(255,255,255,0.08)'; ctx.fillRect(0,0,W,H); }
+        drawHUD(ctx, g);
+        ctx.restore();
+      }
+      if (Math.floor(now/100)%2===0) setUiTick(x=>x+1);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [screen, mode, difficulty]);
+
+  if (screen === 'menu') {
+    return (
+      <div style={{ position:'relative', width:'100vw', height:'100vh', background:'#111', overflow:'hidden', touchAction:'none' }}>
+        <MenuScreen
+          onCpu={() => { ensureAudio(); setMode('cpu'); setScreen('select'); setSelectingP(1); }}
+          onLocal={() => { ensureAudio(); setMode('local'); setScreen('select'); setSelectingP(1); }}
+          difficulty={difficulty} setDifficulty={setDifficulty}
+        />
+      </div>
+    );
+  }
+  if (screen === 'select') {
+    return (
+      <div style={{ position:'relative', width:'100vw', height:'100vh', background:'#111', overflow:'hidden', touchAction:'none' }}>
+        <SelectScreen
+          selectingP={selectingP} mode={mode}
+          onPick={(k) => {
+            if (selectingP === 1) { setP1Char(k); setSelectingP(2); }
+            else { setP2Char(k); startFight(p1Char, k, mode, difficulty); }
+          }}
+          onBack={() => setScreen('menu')}
+        />
+      </div>
+    );
+  }
+
+  const g = gameRef.current;
+  const BTN_POS = {
+    a1:{x:W-240,y:H-90,r:34,label:'1'}, a2:{x:W-160,y:H-130,r:34,label:'2'},
+    a3:{x:W-80,y:H-90,r:34,label:'3'}, a4:{x:W-160,y:H-210,r:34,label:'4'},
+    block:{x:W-240,y:H-190,r:40,label:'BLK'}, evade:{x:W-330,y:H-140,r:38,label:'EV'},
+    ult:{x:W-160,y:H-290,r:46,label:'ULT'},
+  };
+
+  return (
+    <div style={{ position:'relative', width:'100vw', height:'100vh', background:'#111', overflow:'hidden', touchAction:'none', display:'flex', alignItems:'center', justifyContent:'center' }}>
+      <canvas ref={canvasRef} width={W} height={H}
+        style={{ width:'100%', height:'100%', objectFit:'contain', display:'block', touchAction:'none' }} />
+      <div style={{ position:'absolute', inset:0, pointerEvents:'none' }}>
+        <div style={{ position:'absolute', left:30, bottom:30, width:140, height:140, borderRadius:'50%', background:'rgba(0,0,0,0.35)', border:'3px solid rgba(255,255,255,0.6)' }} />
+        {Object.entries(BTN_POS).map(([key,b]) => {
+          const isUlt = key === 'ult';
+          const ultReady = g && g.p1.hhg >= g.p1.maxHhg;
+          return (
+            <div key={key} style={{
+              position:'absolute', left:b.x-b.r, top:b.y-b.r, width:b.r*2, height:b.r*2, borderRadius:'50%',
+              background: isUlt ? (ultReady ? 'radial-gradient(circle,#ffd700,#ff8800)' : '#555') : 'rgba(30,30,30,0.7)',
+              border:'3px solid #fff', color:'#fff', fontSize:isUlt?14:18, fontWeight:'bold', fontFamily:'Impact',
+              display:'flex', alignItems:'center', justifyContent:'center',
+              boxShadow: isUlt && ultReady ? '0 0 20px #ffd700' : '0 3px 10px rgba(0,0,0,0.5)',
+              textShadow:'2px 2px 0 #000', opacity:0.9,
+            }}>{b.label}</div>
+          );
+        })}
+      </div>
+      {g && g.winner && (
+        <div onClick={() => { gameRef.current.winner=null; setScreen('menu'); }}
+          style={{ position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.7)', cursor:'pointer' }}>
+          <h1 style={{ fontFamily:'Impact', fontSize:52, color:'#ffd700', textShadow:'4px 4px 0 #000' }}>GAME OVER</h1>
+          <p style={{ fontFamily:'Impact', fontSize:20, color:'#fff' }}>Tap to return to menu</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<JoJoGame />);
+</script>
+</body>
+</html>
