@@ -6,8 +6,6 @@
 <meta name="theme-color" content="#111111">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="manifest" href="manifest.json">
 <title>JoJo's Bizarre Fighting</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -29,9 +27,11 @@
 <script type="text/babel" data-presets="react">
 const { useRef, useEffect, useState, useCallback } = React;
 
+// ===== КОНСТАНТЫ =====
 const W = 1280, H = 720, GROUND_Y = H - 130;
 const GRAVITY = 0.9, JUMP_V = -17, SPEED = 5.2;
 
+// ===== АУДИО =====
 let audioCtx = null;
 function ensureAudio() {
   if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){} }
@@ -69,6 +69,7 @@ const SFX = {
   ko: () => { beep(200, 0.5, 'sawtooth', 0.2, 40); noise(0.5, 0.2); },
 };
 
+// ===== ПЕРСОНАЖИ =====
 const CHAR_DEFS = {
   jotaro: { name: 'JOTARO', stand: 'STAR PLATINUM', color: '#1a2a4a', accent: '#ffd700',
     hair: '#111', skin: '#f2c9a0', coat: '#16233d', shirt: '#2a3a5a',
@@ -87,11 +88,13 @@ const CHAR_DEFS = {
     abilities: ['Killer Barrage', 'First Bomb', 'Coin Bomb', 'Pierced by the Arrow'], ult: 'PIERCED BY THE ARROW' },
 };
 
+// ===== ОТРИСОВКА ПЕРСОНАЖА =====
 function drawFighter(ctx, f, t) {
   const { x, y, facing, state, charKey, isStand } = f;
   const def = CHAR_DEFS[charKey];
   ctx.save(); ctx.translate(x, y); ctx.scale(facing, 1);
 
+  // тень
   ctx.save(); ctx.scale(1, 0.28);
   ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI*2);
   ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill(); ctx.restore();
@@ -103,6 +106,7 @@ function drawFighter(ctx, f, t) {
   if (state==='hit') { bob=-4; }
   ctx.translate(0, -bob);
 
+  // ноги
   ctx.lineWidth=3; ctx.strokeStyle='#0a0a0a';
   const legY=-70;
   ctx.save(); ctx.translate(-14, legY); ctx.rotate((legSwing*Math.PI)/180);
@@ -114,6 +118,7 @@ function drawFighter(ctx, f, t) {
   ctx.fillStyle='#111'; ctx.beginPath(); ctx.roundRect(-10,58,22,14,5); ctx.fill(); ctx.stroke();
   ctx.restore();
 
+  // торс
   const torsoY=-150;
   ctx.fillStyle=def.coat; ctx.beginPath(); ctx.roundRect(-26, torsoY, 52, 85, 10); ctx.fill(); ctx.stroke();
   ctx.fillStyle=def.shirt; ctx.beginPath();
@@ -122,6 +127,7 @@ function drawFighter(ctx, f, t) {
   ctx.fillStyle=def.accent; ctx.beginPath();
   ctx.moveTo(-18, torsoY); ctx.lineTo(0, torsoY+16); ctx.lineTo(18, torsoY); ctx.closePath(); ctx.fill(); ctx.stroke();
 
+  // руки
   ctx.fillStyle=def.coat;
   ctx.save(); ctx.translate(-30, torsoY+8); ctx.rotate(((armSwing+10)*Math.PI)/180);
   ctx.beginPath(); ctx.roundRect(-8,0,16,62,6); ctx.fill(); ctx.stroke();
@@ -131,10 +137,12 @@ function drawFighter(ctx, f, t) {
   ctx.beginPath(); ctx.roundRect(-8,0,16,62,6); ctx.fill(); ctx.stroke();
   ctx.fillStyle=def.skin; ctx.beginPath(); ctx.arc(0,66,9,0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.restore();
 
+  // голова
   const headY = torsoY - 34;
   ctx.fillStyle=def.skin; ctx.beginPath(); ctx.arc(0, headY, 22, 0, Math.PI*2); ctx.fill(); ctx.stroke();
   ctx.fillStyle=def.skin; ctx.beginPath(); ctx.roundRect(-8, headY+16, 16, 14, 4); ctx.fill(); ctx.stroke();
 
+  // причёска
   ctx.fillStyle=def.hair;
   if (charKey==='jotaro') {
     ctx.fillStyle='#16233d'; ctx.beginPath(); ctx.arc(0, headY-6, 23, Math.PI, Math.PI*2); ctx.fill(); ctx.stroke();
@@ -154,6 +162,7 @@ function drawFighter(ctx, f, t) {
     ctx.beginPath(); ctx.moveTo(-20, headY-10); ctx.lineTo(20, headY-22); ctx.lineTo(18, headY-10); ctx.closePath(); ctx.fill();
   }
 
+  // глаза и рот
   ctx.fillStyle='#fff';
   ctx.beginPath(); ctx.ellipse(-8, headY-2, 4, 5, 0, 0, Math.PI*2); ctx.fill();
   ctx.beginPath(); ctx.ellipse(8, headY-2, 4, 5, 0, 0, Math.PI*2); ctx.fill();
@@ -163,6 +172,7 @@ function drawFighter(ctx, f, t) {
   ctx.strokeStyle='#0a0a0a'; ctx.lineWidth=2;
   ctx.beginPath(); ctx.moveTo(-6, headY+10); ctx.quadraticCurveTo(0, headY+14, 6, headY+10); ctx.stroke();
 
+  // Стенд
   if (isStand) {
     ctx.save(); ctx.globalAlpha=0.9; ctx.translate(50, -20);
     const sColor = charKey==='dio'?'#d4a017':charKey==='jotaro'?'#7a5aa0':charKey==='doppio'?'#c0392b':charKey==='josuke'?'#d0a0d0':'#c0a0d0';
@@ -180,8 +190,9 @@ function drawFighter(ctx, f, t) {
     ctx.restore();
   }
   ctx.restore();
-}
+   }
 
+// ===== ФОН =====
 function drawBackground(ctx, t) {
   const sky = ctx.createLinearGradient(0,0,0,GROUND_Y);
   sky.addColorStop(0,'#6ec6ff'); sky.addColorStop(0.5,'#b3e0ff'); sky.addColorStop(1,'#ffe9b0');
@@ -215,6 +226,7 @@ function drawBackground(ctx, t) {
   ctx.strokeRect(0,0,30,H); ctx.strokeRect(W-30,0,30,H);
 }
 
+// ===== ЧАСТИЦЫ =====
 function pushParticle(g, p) { g.particles.push(p); }
 function drawParticles(ctx, parts) {
   for (const p of parts) {
@@ -234,8 +246,525 @@ function drawParticles(ctx, parts) {
     }
     ctx.restore();
   }
+}
 
-  const S = {
+// ===== БОЙЦЫ =====
+function createFighter(x, facing, charKey, isP2=false) {
+  return {
+    x, y: GROUND_Y, vx: 0, vy: 0, facing,
+    hp: 100, maxHp: 100, hhg: 0, maxHhg: 100,
+    state: 'idle', stateTimer: 0, charKey, form: 'base',
+    isStand: false, onGround: true, isP2,
+    blockTimer: 0, evadeTimer: 0, evadeCooldown: 0,
+    hitCooldown: 0, invuln: 0, knives: 10,
+    bombMark: false, rageTimer: 0, timeStopTimer: 0,
+    epitaphTimer: 0, timeEraseTimer: 0, clone: null,
+    hitFlash: 0, moveDir: 0, attackActive: null,
+    isDead: false, ragdoll: null, stun: 0,
+    savedState: null, savedHp: null, pendingDamage: 0,
+  };
+}
+
+function initGame(p1Char, p2Char) {
+  return {
+    p1: createFighter(300, 1, p1Char, false),
+    p2: createFighter(W-300, -1, p2Char, true),
+    particles: [], time: 0, shake: 0,
+    timeStopGlobal: 0, timeStopOwner: null,
+    winner: null, keys: {}, cpuTimer: 0, paused: false,
+  };
+}
+
+// ===== ВВОД =====
+function handleInput(g, f, isP2, dt, T) {
+  const keys = g.keys;
+  const p1Keys = !isP2;
+  let left=false, right=false, up=false, down=false, block=false, evade=false, a1=false, a2=false, a3=false, a4=false, ult=false;
+
+  if (p1Keys) {
+    left = keys['a'] || keys['arrowleft'];
+    right = keys['d'] || keys['arrowright'];
+    up = keys['w'] || keys['arrowup'];
+    down = keys['s'] || keys['arrowdown'];
+    block = keys['k']; evade = keys['l'];
+    a1 = keys['j']; a2 = keys['i']; a3 = keys['o']; a4 = keys['p'];
+    ult = keys['u'];
+    if (T && T.joyActive) {
+      if (T.joyDx < -0.3) left=true;
+      if (T.joyDx > 0.3) right=true;
+      if (T.joyDy < -0.5) up=true;
+      if (T.joyDy > 0.5) down=true;
+    }
+    if (T && T.pressed) {
+      if (T.pressed.block) block=true;
+      if (T.pressed.evade) evade=true;
+      if (T.pressed.a1) a1=true;
+      if (T.pressed.a2) a2=true;
+      if (T.pressed.a3) a3=true;
+      if (T.pressed.a4) a4=true;
+      if (T.pressed.ult) ult=true;
+    }
+  } else {
+    left = keys['arrowleft']; right = keys['arrowright'];
+    up = keys['arrowup']; down = keys['arrowdown'];
+    block = keys['numpad4'] || keys['4'];
+    evade = keys['numpad5'] || keys['5'];
+    a1 = keys['numpad7'] || keys['7'];
+    a2 = keys['numpad8'] || keys['8'];
+    a3 = keys['numpad9'] || keys['9'];
+    a4 = keys['numpad0'] || keys['0'];
+    ult = keys['numpadenter'] || keys['enter'];
+  }
+
+  if (f.isDead || f.stun > 0) return;
+
+  f.moveDir = 0;
+  if (f.state !== 'attack' && f.state !== 'hit' && f.state !== 'block') {
+    if (left) { f.moveDir=-1; f.vx=-SPEED; f.facing=-1; }
+    if (right) { f.moveDir=1; f.vx=SPEED; f.facing=1; }
+    if (!left && !right) f.vx=0;
+    if (up && f.onGround) { f.vy=JUMP_V; f.onGround=false; f.state='jump'; SFX.whoosh(); }
+    if (!up && !left && !right) {
+      if (down) f.state='crouch';
+      else if (f.onGround) f.state='idle';
+    } else if ((left || right) && f.onGround) f.state='run';
+  }
+  if (block && f.onGround && f.state!=='attack' && f.state!=='hit') { f.state='block'; f.blockTimer=0.2; }
+  else if (f.state==='block' && !block) f.state='idle';
+  if (evade && f.evadeCooldown<=0 && f.onGround) {
+    f.evadeTimer=0.3; f.evadeCooldown=1.2; f.invuln=0.3; SFX.whoosh(); f.state='evade';
+  }
+  if (a1) useAbility(g, f, 0);
+  if (a2) useAbility(g, f, 1);
+  if (a3) useAbility(g, f, 2);
+  if (a4) useAbility(g, f, 3);
+  if (ult && f.hhg >= f.maxHhg) useUltimate(g, f);
+}
+
+// ===== CPU =====
+function handleCPU(g, f, dt, difficulty) {
+  if (g.timeStopGlobal > 0 && g.timeStopOwner === g.p1) return;
+  g.cpuTimer -= dt;
+  if (f.isDead || f.stun > 0) return;
+  const enemy = f === g.p1 ? g.p2 : g.p1;
+  const dist = Math.abs(f.x - enemy.x);
+  const dir = enemy.x > f.x ? 1 : -1;
+  const aggro = difficulty==='easy'?0.4:difficulty==='normal'?0.7:1.0;
+
+  if (g.cpuTimer <= 0) {
+    g.cpuTimer = 0.5 + Math.random()*1.0;
+    if (dist > 160) {
+      f.moveDir=dir; f.vx=SPEED*dir*0.85; f.facing=dir;
+      if (f.onGround) f.state='run';
+    } else {
+      f.vx=0;
+      if (f.onGround) f.state='idle';
+      if (Math.random() < 0.6*aggro) useAbility(g, f, Math.floor(Math.random()*3));
+    }
+    if (f.hhg >= f.maxHhg && Math.random() < 0.3*aggro) useUltimate(g, f);
+    if (enemy.state==='attack' && Math.random() < 0.3*aggro) { f.state='block'; f.blockTimer=0.4; }
+  }
+  if (!f.onGround) { f.vy+=GRAVITY; f.y+=f.vy; if (f.y>=GROUND_Y){ f.y=GROUND_Y; f.vy=0; f.onGround=true; f.state='idle'; } }
+     }
+
+// ===== СПОСОБНОСТИ =====
+function useAbility(g, f, idx) {
+  if (f.state==='attack' || f.state==='hit' || f.isDead || f.stun>0) return;
+  const key = f.charKey, form = f.form;
+  const enemy = f === g.p1 ? g.p2 : g.p1;
+
+  if (key==='doppio' && form==='base') {
+    if (idx===0) {
+      if (f.knives<=0) { f.knives=10; SFX.whoosh(); pushParticle(g,{type:'text',text:'RELOAD!',x:f.x,y:f.y-200,vy:-40,life:0.8,maxLife:0.8,size:24,color:'#fff'}); return; }
+      f.knives--; SFX.whoosh();
+      f.state='attack'; f.stateTimer=0.3;
+      f.attackActive={type:'projectile',x:f.x+30*f.facing,y:f.y-130,vx:14*f.facing,vy:0,damage:8,hit:false,life:1.2,color:'#ddd',kind:'knife'};
+    } else if (idx===1) {
+      f.state='attack'; f.stateTimer=0.5;
+      f.attackActive={type:'aoe',x:f.x+50*f.facing,y:GROUND_Y,radius:80,damage:18,hit:false,timer:0.3};
+      SFX.heavy();
+      for (let i=0;i<8;i++) pushParticle(g,{type:'rock',x:f.x+50*f.facing+Math.random()*80-40,y:GROUND_Y,vx:(Math.random()-0.5)*8,vy:-6-Math.random()*6,r:4+Math.random()*5,life:0.9,maxLife:0.9,gravity:true});
+    } else if (idx===2) {
+      f.epitaphTimer=3; beep(880,0.2,'sine',0.15);
+      pushParticle(g,{type:'text',text:'EPITAPH!',x:f.x,y:f.y-220,vy:-40,life:1,maxLife:1,size:28,color:'#c0392b'});
+    }
+  } else if (key==='doppio' && form==='diavolo') {
+    if (idx===0) {
+      f.state='attack'; f.stateTimer=0.4;
+      f.x = enemy.x - 60*f.facing;
+      f.attackActive={type:'melee',x:f.x+30*f.facing,y:f.y-120,radius:50,damage:22,hit:false,timer:0.2,kind:'impale'};
+      SFX.heavy();
+    } else if (idx===1) {
+      f.state='attack'; f.stateTimer=0.5;
+      f.attackActive={type:'melee',x:f.x+40*f.facing,y:f.y-130,radius:55,damage:20,hit:false,timer:0.2,kind:'chop'};
+      SFX.heavy();
+    } else if (idx===2) {
+      f.timeEraseTimer=3; f.epitaphTimer=3; f.savedHp=f.hp;
+      f.x = enemy.x + 120*(enemy.facing);
+      f.invuln=3; SFX.timeStop();
+      pushParticle(g,{type:'text',text:'TIME ERASE',x:W/2,y:H/3,vy:-20,life:1.5,maxLife:1.5,size:42,color:'#c0392b'});
+    }
+  } else if (key==='jotaro') {
+    if (idx===0) {
+      f.state='attack'; f.stateTimer=0.7; f.isStand=true;
+      f.attackActive={type:'barrage',x:f.x+50*f.facing,y:f.y-130,radius:60,damage:2,hitsLeft:12,timer:0,interval:0.05,kind:'ora'};
+      SFX.ora();
+    } else if (idx===1) {
+      f.state='attack'; f.stateTimer=0.4; f.isStand=true;
+      f.attackActive={type:'melee',x:f.x+90*f.facing,y:f.y-130,radius:40,damage:14,hit:false,timer:0.2,kind:'finger'};
+      SFX.whoosh();
+    } else if (idx===2) {
+      f.state='attack'; f.stateTimer=0.6; f.isStand=true;
+      const pullDir = f.x < enemy.x ? 1 : -1;
+      enemy.x += pullDir * 120;
+      SFX.whoosh();
+      pushParticle(g,{type:'text',text:'INHALE!',x:f.x,y:f.y-200,vy:-40,life:0.8,maxLife:0.8,size:28,color:'#7a5aa0'});
+    }
+  } else if (key==='dio') {
+    if (f.timeStopTimer > 0) {
+      if (idx===0) {
+        f.state='attack'; f.stateTimer=0.8; f.isStand=true;
+        f.attackActive={type:'projectile',x:enemy.x,y:-100,vx:0,vy:16,damage:40,hit:false,life:1.5,color:'#d4a017',kind:'roller',radius:60};
+        SFX.explosion();
+        pushParticle(g,{type:'text',text:'ROAD ROLLER DA!',x:W/2,y:H/2,vy:-20,life:1.5,maxLife:1.5,size:44,color:'#ffd700'});
+      } else if (idx===1) {
+        f.state='attack'; f.stateTimer=0.6; f.isStand=true;
+        enemy.hp -= 25; enemy.hitFlash=0.2; SFX.heavy();
+      } else if (idx===2) {
+        f.state='attack'; f.stateTimer=0.5; f.isStand=true;
+        f.attackActive={type:'melee',x:f.x+50*f.facing,y:f.y-120,radius:50,damage:18,hit:false,timer:0.2,kind:'drain',heal:12};
+        SFX.heavy();
+      }
+    } else {
+      if (idx===0) {
+        f.state='attack'; f.stateTimer=0.5; f.isStand=true;
+        f.attackActive={type:'melee',x:f.x+60*f.facing,y:f.y-120,radius:60,damage:20,hit:false,timer:0.3,kind:'roadsign',knockback:18};
+        SFX.heavy();
+      } else if (idx===1) {
+        f.state='attack'; f.stateTimer=0.5; f.isStand=true;
+        if (Math.abs(f.x - enemy.x) < 400 && (enemy.x > f.x) === (f.facing > 0)) { enemy.hp-=8; enemy.hitFlash=0.15; SFX.punch(); }
+      } else if (idx===2) {
+        f.state='attack'; f.stateTimer=0.8; f.isStand=true;
+        f.attackActive={type:'barrage',x:f.x+50*f.facing,y:f.y-130,radius:60,damage:2,hitsLeft:12,timer:0,interval:0.05,kind:'muda'};
+        SFX.muda();
+      }
+    }
+  } else if (key==='josuke') {
+    if (f.rageTimer > 0) {
+      if (idx===0) {
+        f.state='attack'; f.stateTimer=0.7; f.isStand=true;
+        f.attackActive={type:'barrage',x:f.x+50*f.facing,y:f.y-130,radius:60,damage:2,hitsLeft:12,timer:0,interval:0.05,kind:'dora'};
+        SFX.ora();
+      } else if (idx===1) {
+        f.state='attack'; f.stateTimer=0.8; f.isStand=true;
+        f.attackActive={type:'barrage',x:f.x+60*f.facing,y:f.y-130,radius:70,damage:3,hitsLeft:10,timer:0,interval:0.06,kind:'fury'};
+        SFX.heavy();
+      } else if (idx===2) {
+        f.state='attack'; f.stateTimer=0.6; f.isStand=true;
+        f.attackActive={type:'aoe',x:f.x+60*f.facing,y:GROUND_Y,radius:90,damage:22,hit:false,timer:0.3,slow:true};
+        SFX.heavy();
+      } else if (idx===3) {
+        f.state='attack'; f.stateTimer=0.6; f.isStand=true;
+        for (let i=0;i<10;i++) pushParticle(g,{type:'rock',x:f.x+80*f.facing,y:f.y-100,vx:f.facing*(6+Math.random()*8),vy:(Math.random()-0.5)*8,r:4+Math.random()*5,life:1,maxLife:1,gravity:true});
+        if (Math.abs(f.x - enemy.x) < 300) { enemy.hp-=20; enemy.hitFlash=0.2; SFX.explosion(); }
+      }
+    } else {
+      if (idx===0) {
+        f.state='attack'; f.stateTimer=0.7; f.isStand=true;
+        f.attackActive={type:'barrage',x:f.x+50*f.facing,y:f.y-130,radius:60,damage:2,hitsLeft:12,timer:0,interval:0.05,kind:'dora'};
+        SFX.ora();
+      } else if (idx===1) {
+        f.state='attack'; f.stateTimer=0.5; f.isStand=true;
+        f.attackActive={type:'melee',x:f.x+50*f.facing,y:f.y-120,radius:55,damage:14,hit:false,timer:0.2,kind:'uppercut',healEnemy:6,followup:28};
+        SFX.heavy();
+      } else if (idx===2) {
+        f.state='attack'; f.stateTimer=0.35; f.isStand=true;
+        f.attackActive={type:'melee',x:f.x+50*f.facing,y:f.y-80,radius:45,damage:8,hit:false,timer:0.15,kind:'kick',noRagdoll:true};
+        SFX.punch();
+      } else if (idx===3) {
+        f.state='attack'; f.stateTimer=0.4; f.isStand=true;
+        f.attackActive={type:'projectile',x:f.x+30*f.facing,y:f.y-120,vx:16*f.facing,vy:0,damage:10,hit:false,life:1,color:'#c0392b',kind:'blood'};
+        SFX.whoosh();
+      }
+    }
+  } else if (key==='kira') {
+    if (f.form==='base') {
+      if (idx===0) {
+        f.state='attack'; f.stateTimer=0.7; f.isStand=true;
+        f.attackActive={type:'barrage',x:f.x+50*f.facing,y:f.y-130,radius:60,damage:2,hitsLeft:12,timer:0,interval:0.05,kind:'killer',explodeEnd:true};
+        SFX.punch();
+      } else if (idx===1) {
+        if (enemy.bombMark) {
+          enemy.bombMark=false; enemy.hp-=15; enemy.hitFlash=0.25;
+          SFX.explosion();
+          pushParticle(g,{type:'text',text:'BOOM!',x:enemy.x,y:enemy.y-160,vy:-40,life:0.8,maxLife:0.8,size:32,color:'#ff6600'});
+        } else {
+          f.state='attack'; f.stateTimer=0.4; f.isStand=true;
+          f.attackActive={type:'melee',x:f.x+50*f.facing,y:f.y-130,radius:50,damage:6,hit:false,timer:0.2,kind:'touch',mark:true};
+        }
+      } else if (idx===2) {
+        f.state='attack'; f.stateTimer=0.4; f.isStand=true;
+        f.attackActive={type:'projectile',x:f.x+30*f.facing,y:f.y-120,vx:10*f.facing,vy:-4,damage:14,hit:false,life:1.5,color:'#ffd700',kind:'coin',explode:true};
+        SFX.whoosh();
+      }
+    } else if (f.form==='kosaku') {
+      if (idx===0) {
+        f.state='attack'; f.stateTimer=0.7; f.isStand=true;
+        f.attackActive={type:'barrage',x:f.x+50*f.facing,y:f.y-130,radius:60,damage:2,hitsLeft:12,timer:0,interval:0.05,kind:'killer',explodeEnd:true};
+        SFX.punch();
+      } else if (idx===1) {
+        f.state='attack'; f.stateTimer=0.5; f.isStand=true;
+        enemy.hp -= 20; enemy.hitFlash=0.3; SFX.explosion();
+        if (f.savedState) {
+          g.p1.hp = f.savedState.p1hp; g.p2.hp = f.savedState.p2hp;
+          g.p1.x = f.savedState.p1x; g.p2.x = f.savedState.p2x;
+          pushParticle(g,{type:'text',text:'BITES THE DUST!',x:W/2,y:H/2,vy:-20,life:1.5,maxLife:1.5,size:42,color:'#ffd700'});
+        }
+      } else if (idx===2) {
+        f.state='attack'; f.stateTimer=0.4; f.isStand=true;
+        f.attackActive={type:'homing',x:f.x+30*f.facing,y:f.y-30,vx:6*f.facing,vy:0,damage:18,hit:false,life:2.5,color:'#3a7ad0',kind:'tank',target:enemy};
+      } else if (idx===3) {
+        f.state='attack'; f.stateTimer=0.4; f.isStand=true;
+        f.attackActive={type:'projectile',x:f.x+30*f.facing,y:f.y-120,vx:12*f.facing,vy:-2,damage:16,hit:false,life:1.2,color:'#a0d0ff',kind:'bubble',explode:true};
+        SFX.whoosh();
+      }
+    }
+  }
+  f.hhg = Math.min(f.maxHhg, f.hhg + 8);
+         }
+
+// ===== УЛЬТИМЕЙТЫ =====
+function useUltimate(g, f) {
+  if (f.hhg < f.maxHhg || f.isDead) return;
+  f.hhg = 0;
+  const enemy = f === g.p1 ? g.p2 : g.p1;
+  const key = f.charKey;
+
+  if (key==='jotaro') {
+    g.timeStopGlobal=5; g.timeStopOwner=f; SFX.timeStop();
+    pushParticle(g,{type:'text',text:'STAR PLATINUM: THE WORLD!',x:W/2,y:H/3,vy:-15,life:2,maxLife:2,size:42,color:'#7a5aa0'});
+  } else if (key==='doppio') {
+    if (f.form==='base') {
+      SFX.turururu(); f.form='diavolo'; f.hhg=30;
+      pushParticle(g,{type:'text',text:'DIAVOLO!',x:f.x,y:f.y-220,vy:-30,life:1.5,maxLife:1.5,size:38,color:'#c0392b'});
+    } else {
+      f.epitaphTimer=5; f.invuln=5; SFX.timeStop();
+      pushParticle(g,{type:'text',text:'ABSOLUTE EPITAPH',x:W/2,y:H/3,vy:-15,life:1.5,maxLife:1.5,size:42,color:'#c0392b'});
+    }
+  } else if (key==='dio') {
+    g.timeStopGlobal=8; g.timeStopOwner=f; f.timeStopTimer=8; SFX.timeStop();
+    pushParticle(g,{type:'text',text:'ZA WARUDO!',x:W/2,y:H/3,vy:-15,life:2,maxLife:2,size:52,color:'#ffd700'});
+  } else if (key==='josuke') {
+    f.rageTimer=30; SFX.heavy();
+    pushParticle(g,{type:'text',text:'HAIR RAGE!',x:f.x,y:f.y-220,vy:-30,life:1.5,maxLife:1.5,size:36,color:'#ff6600'});
+  } else if (key==='kira') {
+    if (f.form==='base') {
+      SFX.whoosh(); f.form='kosaku';
+      f.savedState={p1hp:g.p1.hp,p2hp:g.p2.hp,p1x:g.p1.x,p2x:g.p2.x};
+      pushParticle(g,{type:'text',text:'KOSAKU KAWAJIRI!',x:f.x,y:f.y-220,vy:-30,life:1.5,maxLife:1.5,size:34,color:'#c0a0d0'});
+    }
+  }
+}
+
+// ===== ОБНОВЛЕНИЕ БОЙЦА =====
+function updateFighter(g, f, dt) {
+  if (f.isDead) return;
+  f.stateTimer=Math.max(0,f.stateTimer-dt);
+  f.hitFlash=Math.max(0,f.hitFlash-dt);
+  f.blockTimer=Math.max(0,f.blockTimer-dt);
+  f.evadeTimer=Math.max(0,f.evadeTimer-dt);
+  f.evadeCooldown=Math.max(0,f.evadeCooldown-dt);
+  f.invuln=Math.max(0,f.invuln-dt);
+  f.epitaphTimer=Math.max(0,f.epitaphTimer-dt);
+  f.rageTimer=Math.max(0,f.rageTimer-dt);
+  f.timeStopTimer=Math.max(0,f.timeStopTimer-dt);
+  f.timeEraseTimer=Math.max(0,f.timeEraseTimer-dt);
+  f.stun=Math.max(0,f.stun-dt);
+
+  if (f.state==='attack' && f.stateTimer<=0) { f.state='idle'; f.attackActive=null; }
+  if (f.state==='hit' && f.stateTimer<=0) f.state='idle';
+  if (f.state==='evade' && f.evadeTimer<=0) f.state='idle';
+
+  if (!f.onGround) { f.vy+=GRAVITY; f.y+=f.vy; if (f.y>=GROUND_Y){ f.y=GROUND_Y; f.vy=0; f.onGround=true; if (f.state==='jump') f.state='idle'; } }
+  if (f.state!=='attack' && f.state!=='hit' && f.state!=='block') f.x += f.vx;
+  f.x = Math.max(70, Math.min(W-70, f.x));
+
+  if (f.attackActive) {
+    const a = f.attackActive;
+    const enemy = f === g.p1 ? g.p2 : g.p1;
+    if (a.type==='barrage') {
+      a.timer -= dt;
+      if (a.timer<=0 && a.hitsLeft>0) {
+        a.timer = a.interval; a.hitsLeft--;
+        if (Math.abs(f.x - enemy.x) < 150 && enemy.invuln<=0) {
+          enemy.hp -= a.damage; enemy.hitFlash=0.1;
+          if (a.kind==='ora') { SFX.ora(); pushParticle(g,{type:'text',text:'ORA!',x:enemy.x+Math.random()*60-30,y:enemy.y-140+Math.random()*40,vy:-30,life:0.5,maxLife:0.5,size:22,color:'#ffd700'}); }
+          if (a.kind==='muda') { SFX.muda(); pushParticle(g,{type:'text',text:'MUDA!',x:enemy.x+Math.random()*60-30,y:enemy.y-140+Math.random()*40,vy:-30,life:0.5,maxLife:0.5,size:22,color:'#d4a017'}); }
+          if (a.kind==='dora' || a.kind==='fury') { SFX.ora(); pushParticle(g,{type:'text',text:'DORA!',x:enemy.x+Math.random()*60-30,y:enemy.y-140+Math.random()*40,vy:-30,life:0.5,maxLife:0.5,size:22,color:'#f0a0d0'}); }
+          if (a.kind==='killer') { pushParticle(g,{type:'text',text:'DORARARA!',x:enemy.x,y:enemy.y-150,vy:-30,life:0.5,maxLife:0.5,size:22,color:'#c0a0d0'}); }
+          g.shake = 4;
+        }
+        if (a.hitsLeft<=0) {
+          if (a.explodeEnd) { enemy.hp-=10; SFX.explosion(); pushParticle(g,{type:'text',text:'BOOM!',x:enemy.x,y:enemy.y-160,vy:-40,life:0.8,maxLife:0.8,size:32,color:'#ff6600'}); }
+          else { enemy.vx=f.facing*14; enemy.vy=-6; enemy.onGround=false; enemy.state='hit'; enemy.stateTimer=0.4; SFX.heavy(); }
+          f.attackActive=null;
+        }
+      }
+    } else if (a.type==='melee') {
+      a.timer -= dt;
+      const hit = Math.abs(f.x - enemy.x) < 100 && Math.abs(f.y - enemy.y) < 120;
+      if (a.timer<=0.1 && !a.hit && hit && enemy.invuln<=0) {
+        a.hit=true;
+        if (enemy.state==='block') { enemy.hp -= a.damage*0.2; SFX.punch(); }
+        else {
+          enemy.hp -= a.damage; enemy.hitFlash=0.2; enemy.state='hit'; enemy.stateTimer=0.4;
+          if (a.knockback) { enemy.vx=f.facing*a.knockback; enemy.vy=-8; enemy.onGround=false; enemy.ragdoll={vx:f.facing*a.knockback,vy:-10}; }
+          if (a.heal) f.hp=Math.min(f.maxHp,f.hp+a.heal);
+          if (a.healEnemy) enemy.hp=Math.min(enemy.maxHp,enemy.hp+a.healEnemy);
+          if (a.followup) setTimeout(()=>{ if (!enemy.isDead) { enemy.hp-=a.followup; enemy.hitFlash=0.2; SFX.heavy(); } }, 300);
+          if (a.mark) enemy.bombMark=true;
+          SFX.heavy(); g.shake=6;
+        }
+      }
+      if (a.timer<=0) f.attackActive=null;
+    } else if (a.type==='projectile') {
+      a.x += a.vx*dt*60; a.y += (a.vy||0)*dt*60; a.life -= dt;
+      if (Math.abs(a.x - enemy.x) < 40 && Math.abs(a.y - (enemy.y-100)) < 80 && enemy.invuln<=0) {
+        if (!a.hit) { a.hit=true; if (enemy.state==='block') enemy.hp-=a.damage*0.2; else { enemy.hp-=a.damage; enemy.hitFlash=0.2; SFX.punch(); } if (a.explode) SFX.explosion(); a.life=0; }
+      }
+      if (a.life<=0 || a.x<30 || a.x>W-30) f.attackActive=null;
+    } else if (a.type==='homing') {
+      a.life -= dt;
+      const target = a.target;
+      const dx = target.x - a.x, dy = (target.y-30) - a.y;
+      const len = Math.hypot(dx,dy) || 1;
+      a.x += (dx/len)*6; a.y += (dy/len)*6;
+      if (len<40 && !a.hit && target.invuln<=0) { a.hit=true; target.hp-=a.damage; target.hitFlash=0.25; SFX.explosion(); a.life=0; }
+      if (a.life<=0) f.attackActive=null;
+    } else if (a.type==='aoe') {
+      a.timer -= dt;
+      if (a.timer<=0.05 && !a.hit) {
+        a.hit=true;
+        if (Math.abs(enemy.x - a.x) < a.radius && enemy.onGround && enemy.invuln<=0) {
+          enemy.hp -= a.damage; enemy.hitFlash=0.2;
+          enemy.vy=-10; enemy.onGround=false; enemy.state='hit'; enemy.stateTimer=0.4;
+          SFX.heavy(); g.shake=8;
+        }
+      }
+      if (a.timer<=0) f.attackActive=null;
+    }
+  }
+  if (g.timeStopGlobal > 0 && g.timeStopOwner !== f) f.vx=0;
+  if (f.epitaphTimer > 0 && f.invuln<=0) f.invuln = Math.max(f.invuln, 0.1);
+  f.hhg = Math.min(f.maxHhg, f.hhg + dt*2);
+  if (f.charKey==='josuke' && f.rageTimer>0) {
+    f.rageTimer -= dt;
+    if (f.rageTimer<=0) f.form='base';
+  }
+  if (f.charKey==='doppio' && f.form==='diavolo' && f.timeEraseTimer>0 && f.savedHp) {
+    f.timeEraseTimer -= dt;
+    if (f.timeEraseTimer<=0) { f.hp=Math.max(f.hp,f.savedHp); f.savedHp=null; }
+  }
+  if (f.hp<=0 && !f.isDead) { f.isDead=true; f.state='ko'; f.ragdoll={vx:-f.facing*6,vy:-12}; }
+}
+
+// ===== ГЛАВНЫЙ UPDATE =====
+function update(g, dt, touchRef, mode, difficulty) {
+  g.time += dt;
+  g.shake *= Math.pow(0.001, dt);
+  if (g.timeStopGlobal > 0) {
+    g.timeStopGlobal -= dt;
+    if (g.timeStopGlobal <= 0) {
+      g.timeStopGlobal=0; g.timeStopOwner=null;
+      pushParticle(g,{type:'text',text:'TIME RESUMED',x:W/2,y:H/2,vy:-30,life:1.2,maxLife:1.2,size:40,color:'#ffdd00'});
+    }
+  }
+  handleInput(g, g.p1, false, dt, touchRef.current);
+  if (mode==='local') handleInput(g, g.p2, true, dt, null);
+  else handleCPU(g, g.p2, dt, difficulty);
+
+  [g.p1, g.p2].forEach(f => updateFighter(g, f, dt));
+
+  for (const p of g.particles) {
+    p.life -= dt;
+    p.x += (p.vx||0)*dt*60;
+    p.y += (p.vy||0)*dt*60;
+    if (p.gravity) p.vy += 0.6;
+  }
+  g.particles = g.particles.filter(p => p.life > 0);
+
+  [g.p1, g.p2].forEach(f => {
+    if (f.ragdoll) {
+      f.x += f.ragdoll.vx; f.y += f.ragdoll.vy;
+      f.ragdoll.vy += GRAVITY*0.7;
+      if (f.y >= GROUND_Y) { f.y=GROUND_Y; f.ragdoll.vy*=-0.4; f.ragdoll.vx*=0.7; if (Math.abs(f.ragdoll.vy)<1) f.ragdoll=null; }
+      if (f.x < 60) { f.x=60; f.ragdoll.vx*=-0.5; }
+      if (f.x > W-60) { f.x=W-60; f.ragdoll.vx*=-0.5; }
+    }
+  });
+
+  if (!g.winner) {
+    if (g.p1.hp <= 0) { g.winner=g.p2; g.p1.hp=0; SFX.ko(); }
+    else if (g.p2.hp <= 0) { g.winner=g.p1; g.p2.hp=0; SFX.ko(); }
+  }
+      }
+
+// ===== HUD =====
+function drawHUD(ctx, g) {
+  const p1 = g.p1, p2 = g.p2;
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(20,20,500,34);
+  ctx.fillStyle='#e74c3c'; ctx.fillRect(20,20,500*Math.max(0,p1.hp/p1.maxHp),34);
+  ctx.strokeStyle='#fff'; ctx.lineWidth=3; ctx.strokeRect(20,20,500,34);
+  ctx.fillStyle='rgba(0,0,0,0.5)'; ctx.fillRect(20,60,500,14);
+  ctx.fillStyle='#f1c40f'; ctx.fillRect(20,60,500*(p1.hhg/p1.maxHhg),14);
+  ctx.strokeRect(20,60,500,14);
+  ctx.font='bold 22px Impact, sans-serif'; ctx.fillStyle='#fff'; ctx.textAlign='left';
+  ctx.fillText(CHAR_DEFS[p1.charKey].name+' / '+CHAR_DEFS[p1.charKey].stand, 28, 16);
+
+  ctx.textAlign='right';
+  ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(W-520,20,500,34);
+  ctx.fillStyle='#e74c3c'; ctx.fillRect(W-520+500*(1-Math.max(0,p2.hp/p2.maxHp)),20,500*Math.max(0,p2.hp/p2.maxHp),34);
+  ctx.strokeStyle='#fff'; ctx.lineWidth=3; ctx.strokeRect(W-520,20,500,34);
+  ctx.fillStyle='rgba(0,0,0,0.5)'; ctx.fillRect(W-520,60,500,14);
+  ctx.fillStyle='#f1c40f'; ctx.fillRect(W-520,60,500*(p2.hhg/p2.maxHhg),14);
+  ctx.strokeRect(W-520,60,500,14);
+  ctx.font='bold 22px Impact, sans-serif'; ctx.fillStyle='#fff';
+  ctx.fillText(CHAR_DEFS[p2.charKey].name+' / '+CHAR_DEFS[p2.charKey].stand, W-28, 16);
+
+  const buff = (x,y,text,color) => {
+    ctx.font='bold 16px Impact'; ctx.fillStyle=color; ctx.strokeStyle='#000'; ctx.lineWidth=3;
+    ctx.textAlign='left'; ctx.strokeText(text,x,y); ctx.fillText(text,x,y);
+  };
+  if (p1.rageTimer>0) buff(30,90,`RAGE ${Math.ceil(p1.rageTimer)}s`,'#ff6600');
+  if (p1.epitaphTimer>0) buff(30,120,`EPITAPH ${Math.ceil(p1.epitaphTimer)}s`,'#c0392b');
+  if (p1.bombMark) buff(30,150,'BOMB MARK','#ff6600');
+  if (p2.rageTimer>0) buff(W-200,90,`RAGE ${Math.ceil(p2.rageTimer)}s`,'#ff6600');
+  if (p2.epitaphTimer>0) buff(W-200,120,`EPITAPH ${Math.ceil(p2.epitaphTimer)}s`,'#c0392b');
+  if (p2.bombMark) buff(W-200,150,'BOMB MARK','#ff6600');
+
+  if (p1.charKey==='doppio' && p1.form==='base') {
+    ctx.font='bold 18px Impact'; ctx.fillStyle='#fff'; ctx.textAlign='left';
+    ctx.fillText(`KNIVES: ${p1.knives}`, 30, 190);
+  }
+  if (g.timeStopGlobal > 0) {
+    ctx.font='bold 48px Impact'; ctx.fillStyle='#ffd700'; ctx.strokeStyle='#000'; ctx.lineWidth=6; ctx.textAlign='center';
+    const txt=`TIME STOP ${Math.ceil(g.timeStopGlobal)}s`;
+    ctx.strokeText(txt, W/2, 140); ctx.fillText(txt, W/2, 140);
+  }
+  if (g.winner) {
+    ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(0,0,W,H);
+    ctx.font='bold 72px Impact'; ctx.fillStyle='#ffd700'; ctx.strokeStyle='#000'; ctx.lineWidth=8; ctx.textAlign='center';
+    const name=CHAR_DEFS[g.winner.charKey].name;
+    ctx.strokeText(`${name} WINS!`, W/2, H/2); ctx.fillText(`${name} WINS!`, W/2, H/2);
+    ctx.font='bold 28px Impact'; ctx.fillStyle='#fff';
+    ctx.fillText('Tap to continue', W/2, H/2+60);
+  }
+  ctx.restore();
+}
+
+// ===== СТИЛИ UI =====
+const S = {
   screen: { position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.75)', padding:20, width:'100vw', height:'100vh' },
   title: { fontFamily:'Impact,sans-serif', fontSize:42, color:'#ffd700', textShadow:'4px 4px 0 #000,0 0 20px #ffd700', margin:0, textAlign:'center' },
   subtitle: { fontFamily:'Impact,sans-serif', fontSize:18, color:'#fff', marginTop:8, marginBottom:24 },
@@ -290,8 +819,9 @@ function SelectScreen({ selectingP, mode, onPick, onBack }) {
       <button style={{ ...S.btn, marginTop:16 }} onClick={onBack}>BACK</button>
     </div>
   );
-}
+             }
 
+// ===== ГЛАВНЫЙ КОМПОНЕНТ =====
 function JoJoGame() {
   const canvasRef = useRef(null);
   const gameRef = useRef(null);
